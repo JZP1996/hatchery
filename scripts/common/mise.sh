@@ -1,20 +1,14 @@
 #!/usr/bin/env sh
 
-enable_version_file() {
-  tool="$1"
+install_runtimes_with_mise() {
+  mise use --global "node@${NODE_VERSION:?load versions.env first}" || return
   current=$(mise settings get idiomatic_version_file_enable_tools 2>/dev/null || printf '[]')
   case "$current" in
-    *\"$tool\"*) ;;
-    *) mise settings add idiomatic_version_file_enable_tools "$tool" ;;
+    *\"node\"*) ;;
+    *) mise settings add idiomatic_version_file_enable_tools node ;;
   esac
 }
 
-install_runtimes_with_mise() {
-  mise use --global node@lts python@3.13 || return
-  enable_version_file node || return
-  enable_version_file python
-}
-
 install_tools_with_mise() {
-  mise use --global starship@latest
+  mise use --global "starship@${STARSHIP_VERSION:?load versions.env first}"
 }

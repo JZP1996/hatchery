@@ -2,6 +2,22 @@
 
 set -eu
 
+if [ "${0##*/}" = debian.sh ]; then
+  distribution_root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+  exec "$distribution_root/../bootstrap.sh"
+fi
+
+# To source from outside the checkout, set root to the scripts/linux directory.
+distribution_root="${root:-./scripts/linux}/distributions"
+common_root="$distribution_root/../../common"
+. "$common_root/versions.sh"
+load_runtime_versions "$distribution_root/../../../versions.env" || return
+export PATH="$HOME/.local/bin:$PATH"
+. "$common_root/verify.sh"
+. "$common_root/uv.sh"
+. "$common_root/git.sh"
+. "$common_root/mise.sh"
+
 step() {
   printf '\n◆ %s\n' "$1"
 }
@@ -11,11 +27,6 @@ if ! command -v apt-get >/dev/null 2>&1; then
 APT"
   return 0
 fi
-
-# shellcheck disable=SC2154 # Set by scripts/linux/bootstrap.sh.
-distribution_root="$root/distributions"
-. "$distribution_root/../../common/git.sh"
-. "$distribution_root/../../common/mise.sh"
 
 step 'Installing system packages'
 attempt_installation 'APT package index' sudo apt-get update
@@ -44,8 +55,6 @@ if command -v git >/dev/null 2>&1; then
   print_git_details
 fi
 
-export PATH="$HOME/.local/bin:$PATH"
-
 if ! command -v chezmoi >/dev/null 2>&1; then
   step 'Installing chezmoi'
   install_chezmoi() {
@@ -72,14 +81,19 @@ if ! command -v uv >/dev/null 2>&1; then
 fi
 
 if command -v mise >/dev/null 2>&1; then
-  step 'Installing Starship, Node LTS, and Python 3.13'
+  step "Installing Starship ($STARSHIP_VERSION) and Node ($NODE_VERSION)"
   attempt_installation Starship install_tools_with_mise
-  attempt_installation 'Node and Python' install_runtimes_with_mise
+  attempt_installation "Node ($NODE_VERSION)" install_runtimes_with_mise
+fi
+
+if command -v uv >/dev/null 2>&1; then
+  step "Installing Python $PYTHON_VERSION"
+  attempt_installation "Python $PYTHON_VERSION (uv)" install_python_with_uv
+  attempt_installation 'uv Python executable directory' add_uv_python_to_path
 fi
 
 if command -v git >/dev/null 2>&1 &&
   command -v zsh >/dev/null 2>&1; then
   step 'Installing Zsh tools'
-  attempt_installation 'Zsh tools' \
-    "$distribution_root/../../common/zsh.sh"
+  attempt_installation 'Zsh tools' "$common_root/zsh.sh"
 fi

@@ -39,7 +39,7 @@ verify_required_test() {
 
 verify_unix_tools() {
   expect_gcm="$1"
-  expect_ghostty="$2"
+  expect_homebrew="$2"
 
   verification_failed=0
   printf '\n◆ Verifying installation\n'
@@ -63,6 +63,9 @@ verify_unix_tools() {
   verify_required_command fd fd
   verify_required_command jq jq
   verify_required_command tree tree
+  verify_required_test 'Oh My Zsh' test -d "$HOME/.oh-my-zsh/.git"
+  verify_required_test zsh-autosuggestions test -d "$HOME/.zsh/zsh-autosuggestions/.git"
+  verify_required_test zsh-syntax-highlighting test -d "$HOME/.zsh/zsh-syntax-highlighting/.git"
 
   if [ "$expect_gcm" = true ]; then
     if command -v git-credential-manager >/dev/null 2>&1 ||
@@ -74,20 +77,17 @@ verify_unix_tools() {
     fi
   fi
 
-  if [ "$expect_ghostty" = true ]; then
+  if [ "$expect_homebrew" = true ]; then
+    verify_required_command Homebrew brew
+    verify_required_test 'Homebrew Bash' brew list --formula bash
     verify_required_test Ghostty brew list --cask ghostty
+    verify_required_test 'JetBrains Mono Nerd Font' brew list --cask font-jetbrains-mono-nerd-font
   fi
 
-  if command -v mise >/dev/null 2>&1; then
-    for tool in starship node python; do
-      verify_required_test "$tool" mise which "$tool"
-    done
-  else
-    for tool in starship node python; do
-      printf '  ✗ %s could not be checked\n' "$tool" >&2
-    done
-    verification_failed=1
-  fi
+  for tool in starship node; do
+    verify_required_test "$tool" mise which "$tool"
+  done
+  verify_required_test "Python ${PYTHON_VERSION:?load versions.env first} (uv)" verify_uv_python
 
   [ "$verification_failed" -eq 0 ]
 }

@@ -10,6 +10,16 @@ function Write-Step([string]$Message) {
     Write-Host "`n◆ $Message"
 }
 
+function Read-RuntimeVersions([string]$Path) {
+    $versions = ConvertFrom-StringData ([string](Get-Content -LiteralPath $Path -Raw))
+    foreach ($key in "PYTHON_VERSION", "NODE_VERSION", "STARSHIP_VERSION") {
+        if ([string]::IsNullOrWhiteSpace($versions[$key])) {
+            throw "Runtime version manifest '$Path' must define $key"
+        }
+    }
+    return $versions
+}
+
 function Update-ProcessPath {
     $entries = [System.Collections.Generic.List[string]]::new()
     $seen = [System.Collections.Generic.HashSet[string]]::new(
@@ -51,6 +61,53 @@ function Invoke-InstallationAttempt(
     }
 }
 
+function Enable-MiseNodeVersionFile {
+    $enabledTools = & {
+        $PSNativeCommandUseErrorActionPreference = $false
+        $setting = mise settings get idiomatic_version_file_enable_tools 2>$null
+        if ($LASTEXITCODE -eq 0 -and $setting) {
+            try {
+                ($setting -join "`n") | ConvertFrom-Json -NoEnumerate -ErrorAction Stop
+            } catch {
+                # Treat non-JSON output as an unset setting.
+            }
+        }
+    }
+    if ($enabledTools -isnot [array] -or "node" -notin $enabledTools) {
+        mise settings add idiomatic_version_file_enable_tools node
+    }
+}
+
+function Test-UvPython([string]$BinDirectory, [string]$PythonVersion) {
+    if (-not $BinDirectory) {
+        return $false
+    }
+
+    try {
+        $managedPython = uv python find --managed-python $PythonVersion 2>$null
+        $defaultPython = Get-Command python.exe -CommandType Application -ErrorAction Stop
+        if ($defaultPython.Source -ne (Join-Path $BinDirectory "python.exe")) {
+            return $false
+        }
+
+        $prefixCode = 'import sys; print(sys.base_prefix)'
+        $managedPrefix = & $managedPython -I -c $prefixCode 2>$null
+        if ([string]::IsNullOrWhiteSpace($managedPrefix)) {
+            return $false
+        }
+        $defaultPrefix = & $defaultPython.Source -I -c $prefixCode 2>$null
+        return $managedPrefix -eq $defaultPrefix
+    } catch {
+        return $false
+    }
+}
+
+function Write-PathGuidance {
+    Write-Host "`n◆ Open a new PowerShell window to refresh WinGet's PATH, then run:"
+    Write-Host '  (& mise activate pwsh --shims) | Out-String | Invoke-Expression'
+    Write-Host '  $env:Path = "$(uv python dir --bin);$env:Path"'
+}
+
 if (-not $IsWindows) {
     throw "This bootstrap only supports Windows"
 }
@@ -58,6 +115,11 @@ if (-not $IsWindows) {
 if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
     throw "Install WinGet first"
 }
+
+$versions = Read-RuntimeVersions (Join-Path $PSScriptRoot "../../versions.env")
+$pythonVersion = $versions.PYTHON_VERSION
+$nodeVersion = $versions.NODE_VERSION
+$starshipVersion = $versions.STARSHIP_VERSION
 
 function Install-WinGetPackage(
     [string]$Id,
@@ -213,17 +275,30 @@ if ($gcm -and -not (Test-GitCredentialManagerConfigured)) {
 }
 
 if (Get-Command mise -ErrorAction SilentlyContinue) {
-    Write-Step "Installing Starship, Node LTS, and Python 3.13"
-    Invoke-InstallationAttempt "Starship, Node, and Python" {
-        mise use --global starship@latest node@lts python@3.13
+    Write-Step "Installing Starship ($starshipVersion) and Node ($nodeVersion)"
+    Invoke-InstallationAttempt "Starship ($starshipVersion) and Node ($nodeVersion)" {
+        mise use --global "starship@$starshipVersion" "node@$nodeVersion"
+        Enable-MiseNodeVersionFile
+    }
+}
 
-        foreach ($tool in "node", "python") {
-            $enabledTools = mise settings get idiomatic_version_file_enable_tools |
-                ConvertFrom-Json
-            if ($tool -notin $enabledTools) {
-                mise settings add idiomatic_version_file_enable_tools $tool
-            }
+$uvPythonBin = $null
+if (Get-Command uv -ErrorAction SilentlyContinue) {
+    Write-Step "Installing Python $pythonVersion"
+    Invoke-InstallationAttempt "Python $pythonVersion (uv)" {
+        uv python install $pythonVersion --default
+        uv python pin --global $pythonVersion
+    }
+
+    $uvPythonBin = Invoke-InstallationAttempt "uv Python executable directory" {
+        $directory = uv python dir --bin
+        if ([string]::IsNullOrWhiteSpace($directory)) {
+            throw "uv did not return a Python executable directory"
         }
+        $directory
+    }
+    if ($uvPythonBin) {
+        $env:Path = "$uvPythonBin$([IO.Path]::PathSeparator)$env:Path"
     }
 }
 
@@ -254,16 +329,13 @@ Write-VerificationResult "Git Credential Manager" `
 Write-VerificationResult "JetBrainsMono Nerd Font" `
     (Test-WinGetPackage "DEVCOM.JetBrainsMonoNerdFont") -Required
 
-if (Get-Command mise -ErrorAction SilentlyContinue) {
-    foreach ($tool in "starship", "node", "python") {
-        Write-VerificationResult $tool (Test-NativeCommand { mise which $tool }) -Required
-    }
-} else {
-    foreach ($tool in "starship", "node", "python") {
-        Write-VerificationResult $tool $false -Required
-    }
+foreach ($tool in "starship", "node") {
+    Write-VerificationResult $tool (Test-NativeCommand { mise which $tool }) -Required
 }
+Write-VerificationResult "Python $pythonVersion (uv)" (Test-UvPython $uvPythonBin $pythonVersion) -Required
 
 if ($verificationFailed) {
     throw "Required tools are unavailable after installation"
 }
+
+Write-PathGuidance

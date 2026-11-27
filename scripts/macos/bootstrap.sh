@@ -18,25 +18,44 @@ if [ "$(id -u)" -eq 0 ]; then
 fi
 
 root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH"
 . "$root/../common/git.sh"
 . "$root/../common/mise.sh"
+. "$root/../common/path.sh"
+. "$root/../common/uv.sh"
 . "$root/../common/verify.sh"
+. "$root/../common/versions.sh"
+load_runtime_versions "$root/../../versions.env"
 
 if ! command -v brew >/dev/null 2>&1; then
-  step 'Installing Homebrew'
-  install_homebrew() {
-    installer=$(
-      curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh
-    ) || return
-    /bin/bash -c "$installer"
+  find_homebrew() {
+    for candidate in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+      if [ -x "$candidate" ]; then
+        printf '%s\n' "$candidate"
+        return
+      fi
+    done
   }
-  attempt_installation Homebrew install_homebrew
 
-  if [ -x /opt/homebrew/bin/brew ]; then
-    eval "$(/opt/homebrew/bin/brew shellenv)"
-  elif [ -x /usr/local/bin/brew ]; then
-    eval "$(/usr/local/bin/brew shellenv)"
+  brew_executable=$(find_homebrew)
+  if [ -z "$brew_executable" ]; then
+    step 'Installing Homebrew'
+    install_homebrew() {
+      installer=$(
+        curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh
+      ) || return
+      /bin/bash -c "$installer"
+    }
+    attempt_installation Homebrew install_homebrew
+    brew_executable=$(find_homebrew)
+  fi
+
+  if [ -n "$brew_executable" ]; then
+    activate_homebrew() {
+      homebrew_shellenv=$("$1" shellenv) || return
+      eval "$homebrew_shellenv"
+    }
+    attempt_installation 'Homebrew shell environment' activate_homebrew "$brew_executable"
   fi
 fi
 
@@ -55,20 +74,21 @@ if command -v brew >/dev/null 2>&1; then
     brew bundle --file="$root/Brewfile"
 fi
 
-if ! command -v chezmoi >/dev/null 2>&1; then
-  step 'Installing chezmoi'
-  attempt_installation chezmoi brew install chezmoi
-fi
-
 if command -v git >/dev/null 2>&1; then
   attempt_installation 'Git Credential Manager configuration' \
     configure_git_credential_manager
 fi
 
 if command -v mise >/dev/null 2>&1; then
-  step 'Installing Starship, Node LTS, and Python 3.13'
+  step "Installing Starship ($STARSHIP_VERSION) and Node ($NODE_VERSION)"
   attempt_installation Starship install_tools_with_mise
-  attempt_installation 'Node and Python' install_runtimes_with_mise
+  attempt_installation "Node ($NODE_VERSION)" install_runtimes_with_mise
+fi
+
+if command -v uv >/dev/null 2>&1; then
+  step "Installing Python $PYTHON_VERSION"
+  attempt_installation "Python $PYTHON_VERSION (uv)" install_python_with_uv
+  attempt_installation 'uv Python executable directory' add_uv_python_to_path
 fi
 
 if command -v git >/dev/null 2>&1 &&
@@ -78,3 +98,4 @@ if command -v git >/dev/null 2>&1 &&
 fi
 
 verify_unix_tools true true
+print_unix_path_guidance "$(command -v brew)"

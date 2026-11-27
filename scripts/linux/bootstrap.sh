@@ -14,7 +14,7 @@ if [ "$(id -u)" -eq 0 ]; then
 fi
 
 root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-. "$root/../common/verify.sh"
+. "$root/../common/path.sh"
 . /etc/os-release
 
 if grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null; then
@@ -41,3 +41,5 @@ if [ "$linux_environment" = wsl ]; then
 else
   verify_unix_tools false false
 fi
+
+print_unix_path_guidance
