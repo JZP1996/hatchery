@@ -85,7 +85,8 @@ function Test-UvPython([string]$BinDirectory, [string]$PythonVersion) {
 
     try {
         $managedPython = uv python find --managed-python $PythonVersion 2>$null
-        $defaultPython = Get-Command python.exe -CommandType Application -ErrorAction Stop
+        $defaultPython = Get-Command python.exe -CommandType Application -ErrorAction Stop |
+            Select-Object -First 1
         if ($defaultPython.Source -ne (Join-Path $BinDirectory "python.exe")) {
             return $false
         }
@@ -130,11 +131,13 @@ function Install-WinGetPackage(
         "install", $Id,
         "--exact",
         "--source", "winget",
-        "--scope", $Scope,
         "--accept-source-agreements",
         "--accept-package-agreements",
         "--disable-interactivity"
     )
+    if ($Scope) {
+        $arguments += "--scope", $Scope
+    }
     if ($Force) {
         $arguments += "--force"
     }
@@ -256,7 +259,8 @@ if (-not (Get-Command jq -ErrorAction SilentlyContinue)) {
 }
 if (-not (Test-WinGetPackage "DEVCOM.JetBrainsMonoNerdFont")) {
     Invoke-InstallationAttempt "JetBrainsMono Nerd Font" {
-        Install-WinGetPackage "DEVCOM.JetBrainsMonoNerdFont" -Scope machine
+        # WinGet excludes this installer when either scope is required.
+        Install-WinGetPackage "DEVCOM.JetBrainsMonoNerdFont" -Scope ""
     }
 }
 

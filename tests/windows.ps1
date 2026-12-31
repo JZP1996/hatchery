@@ -26,7 +26,7 @@ if ($syntaxFailed) {
 }
 
 # Load only the functions under test, without running Windows installations.
-foreach ($name in "Read-RuntimeVersions", "Enable-MiseNodeVersionFile", "Test-UvPython", "Write-PathGuidance") {
+foreach ($name in "Read-RuntimeVersions", "Enable-MiseNodeVersionFile", "Test-UvPython", "Write-PathGuidance", "Install-WinGetPackage") {
     $definition = $parsed[$bootstrap].Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
@@ -71,6 +71,15 @@ Invoke-Test "Windows reads custom runtime versions and rejects a missing key" {
         throw "The incomplete manifest was accepted"
     } finally {
         Remove-Item -LiteralPath $manifest.FullName
+    }
+}
+
+Invoke-Test "Windows can omit WinGet scope without changing the user default" {
+    function winget { $args }
+    $font = Install-WinGetPackage "DEVCOM.JetBrainsMonoNerdFont" -Scope ""
+    $tool = Install-WinGetPackage "astral-sh.uv" -Force
+    if ("--scope" -in $font -or "" -in $font -or ($tool -join " ") -notlike "*--scope user*") {
+        throw "Unexpected WinGet arguments: $font; $tool"
     }
 }
 
@@ -125,6 +134,7 @@ function Test-UvPythonFixture(
     }
     function Get-Command {
         [pscustomobject]@{ Source = $defaultExecutable }
+        [pscustomobject]@{ Source = Join-Path $root "WindowsApps/python.exe" }
     }
     Set-Alias -Name $defaultExecutable -Value Read-DefaultPrefix
 
@@ -156,6 +166,7 @@ Invoke-Test "Windows verification rejects a Store stub" {
     function Get-Command {
         $queries.Add("resolve $($args[0])")
         [pscustomobject]@{ Source = Join-Path $root "WindowsApps/python.exe" }
+        [pscustomobject]@{ Source = Join-Path $root "uv-bin/python.exe" }
     }
     if (Test-UvPython (Join-Path $root "uv-bin") $pythonVersion) {
         throw "A non-uv Python passed verification"
